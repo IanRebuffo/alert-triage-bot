@@ -1,0 +1,10 @@
+# Entorno virtual (se recrea con pip install, no se sube)
+.venv/
+
+# Archivos temporales que genera Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secretos: claves de APIs. NUNCA se suben a Git.
+.env
