@@ -99,7 +99,8 @@ def _summarize(alert: Alert, reputation: IpReputation | None) -> str:
     who = alert.user_name or "Un principal desconocido"
     what = alert.api_call or "una accion"
     where = alert.remote_ip or "una IP desconocida"
-    text = f"{who} ejecuto {what} {alert.count} vez/veces desde {where}"
+    times = "1 vez" if alert.count == 1 else f"{alert.count} veces"
+    text = f"{who} ejecuto {what} {times} desde {where}"
 
     if reputation is not None:
         details = [d for d in (reputation.country_code, "Tor" if reputation.is_tor else None) if d]

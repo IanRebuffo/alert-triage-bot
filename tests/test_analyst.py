@@ -46,8 +46,14 @@ def test_malicious_ip_with_access_key_escalates_and_disables_key(analyst):
     assert verdict.recommended_action is Action.DISABLE_ACCESS_KEY
     assert verdict.analyst == "rule-based"
     assert any("Tor" in reason for reason in verdict.reasons)
-    assert "juan.perez" in verdict.summary
+    assert "juan.perez ejecuto ListBuckets 3 veces" in verdict.summary
     assert "100/100" in verdict.summary
+
+
+def test_summary_uses_singular_for_one_occurrence(analyst):
+    alert = dataclasses.replace(ALERT, count=1)
+
+    assert "1 vez desde" in analyst.analyze(alert, MALICIOUS).summary
 
 
 def test_malicious_ip_without_access_key_is_investigated(analyst):
