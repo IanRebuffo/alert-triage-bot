@@ -12,8 +12,30 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from triage.abuseipdb import AbuseIPDBClient, AbuseIPDBError
-from triage.alert import parse_guardduty_event, severity_label
+from triage.abuseipdb import AbuseIPDBClient, AbuseIPDBError, IpReputation
+from triage.alert import Alert, parse_guardduty_event, severity_label
+from triage.analyst import RuleBasedAnalyst
+
+
+def enrich_ip(alert: Alert) -> IpReputation | None:
+    """Consulta la IP en AbuseIPDB. Si no se puede, avisa y devuelve None.
+
+    El enriquecimiento es un "extra": si falla, el triage sigue con menos
+    datos en vez de cortarse, y la alarma no se pierde.
+    """
+    if not alert.remote_ip:
+        return None
+
+    api_key = os.environ.get("ABUSEIPDB_API_KEY", "").strip()
+    if not api_key:
+        print("Aviso: falta ABUSEIPDB_API_KEY en .env, sigo sin reputacion de IP.", file=sys.stderr)
+        return None
+
+    try:
+        return AbuseIPDBClient(api_key).check_ip(alert.remote_ip)
+    except AbuseIPDBError as exc:
+        print(f"Aviso: {exc}. Sigo sin reputacion de IP.", file=sys.stderr)
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,30 +55,28 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Accion:    {alert.api_call or '-'}  x{alert.count}")
     print(f"IP origen: {alert.remote_ip or '-'}")
 
-    if not alert.remote_ip:
-        return 0
-
-    api_key = os.environ.get("ABUSEIPDB_API_KEY", "").strip()
-    if not api_key:
-        print("\nFalta ABUSEIPDB_API_KEY: copia .env.example a .env y completala.", file=sys.stderr)
-        return 1
-
-    try:
-        rep = AbuseIPDBClient(api_key).check_ip(alert.remote_ip)
-    except AbuseIPDBError as exc:
-        print(f"\nError consultando AbuseIPDB: {exc}", file=sys.stderr)
-        return 1
+    reputation = enrich_ip(alert)
 
     print("\n--- AbuseIPDB ---")
-    if rep is None:
-        print("IP privada: no tiene reputacion publica.")
-        return 0
-    verdict = "MALICIOSA" if rep.is_malicious else "sin evidencia de abuso"
-    print(f"Puntaje:   {rep.abuse_confidence_score}/100 -> {verdict}")
-    print(f"Reportes:  {rep.total_reports}  (ultimo: {rep.last_reported_at or '-'})")
-    print(f"Pais/ISP:  {rep.country_code or '-'} / {rep.isp or '-'}")
-    print(f"Uso:       {rep.usage_type or '-'}")
-    print(f"Tor:       {'si' if rep.is_tor else 'no'}")
+    if reputation is None:
+        print("Sin datos de reputacion.")
+    else:
+        verdict_ip = "MALICIOSA" if reputation.is_malicious else "sin evidencia de abuso"
+        print(f"Puntaje:   {reputation.abuse_confidence_score}/100 -> {verdict_ip}")
+        print(f"Reportes:  {reputation.total_reports}  (ultimo: {reputation.last_reported_at or '-'})")
+        print(f"Pais/ISP:  {reputation.country_code or '-'} / {reputation.isp or '-'}")
+        print(f"Uso:       {reputation.usage_type or '-'}")
+        print(f"Tor:       {'si' if reputation.is_tor else 'no'}")
+
+    verdict = RuleBasedAnalyst().analyze(alert, reputation)
+
+    print(f"\n--- Veredicto ({verdict.analyst}) ---")
+    print(f"Gravedad:  {verdict.severity}")
+    print(f"Accion:    {verdict.recommended_action}")
+    print(f"Resumen:   {verdict.summary}")
+    print("Motivos:")
+    for reason in verdict.reasons:
+        print(f"  - {reason}")
     return 0
 
 
