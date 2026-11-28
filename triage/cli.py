@@ -7,37 +7,18 @@ Uso:
 
 import argparse
 import json
+import logging
 import os
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-from triage.abuseipdb import AbuseIPDBClient, AbuseIPDBError, IpReputation
-from triage.alert import Alert, parse_guardduty_event, severity_label
+from triage.abuseipdb import AbuseIPDBClient
+from triage.alert import severity_label
 from triage.analyst import RuleBasedAnalyst
+from triage.pipeline import triage_event
 from triage.slack import SlackError, SlackNotifier, build_message
-
-
-def enrich_ip(alert: Alert) -> IpReputation | None:
-    """Consulta la IP en AbuseIPDB. Si no se puede, avisa y devuelve None.
-
-    El enriquecimiento es un "extra": si falla, el triage sigue con menos
-    datos en vez de cortarse, y la alarma no se pierde.
-    """
-    if not alert.remote_ip:
-        return None
-
-    api_key = os.environ.get("ABUSEIPDB_API_KEY", "").strip()
-    if not api_key:
-        print("Aviso: falta ABUSEIPDB_API_KEY en .env, sigo sin reputacion de IP.", file=sys.stderr)
-        return None
-
-    try:
-        return AbuseIPDBClient(api_key).check_ip(alert.remote_ip)
-    except AbuseIPDBError as exc:
-        print(f"Aviso: {exc}. Sigo sin reputacion de IP.", file=sys.stderr)
-        return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -46,10 +27,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--slack", action="store_true", help="publicar el veredicto en Slack")
     args = parser.parse_args(argv)
 
+    logging.basicConfig(level=logging.WARNING, format="Aviso: %(message)s")
     load_dotenv()
 
+    api_key = os.environ.get("ABUSEIPDB_API_KEY", "").strip()
+    if not api_key:
+        print("Aviso: falta ABUSEIPDB_API_KEY en .env, sigo sin reputacion de IP.", file=sys.stderr)
+    abuseipdb = AbuseIPDBClient(api_key) if api_key else None
+
     event = json.loads(args.event_file.read_text(encoding="utf-8"))
-    alert = parse_guardduty_event(event)
+    result = triage_event(event, abuseipdb=abuseipdb, analyst=RuleBasedAnalyst())
+    alert, reputation, verdict = result.alert, result.reputation, result.verdict
 
     print(f"Alarma:    {alert.title}")
     print(f"Tipo:      {alert.finding_type}")
@@ -57,8 +45,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Usuario:   {alert.user_name or '-'}  (key {alert.access_key_id or '-'})")
     print(f"Accion:    {alert.api_call or '-'}  x{alert.count}")
     print(f"IP origen: {alert.remote_ip or '-'}")
-
-    reputation = enrich_ip(alert)
 
     print("\n--- AbuseIPDB ---")
     if reputation is None:
@@ -70,8 +56,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Pais/ISP:  {reputation.country_code or '-'} / {reputation.isp or '-'}")
         print(f"Uso:       {reputation.usage_type or '-'}")
         print(f"Tor:       {'si' if reputation.is_tor else 'no'}")
-
-    verdict = RuleBasedAnalyst().analyze(alert, reputation)
 
     print(f"\n--- Veredicto ({verdict.analyst}) ---")
     print(f"Gravedad:  {verdict.severity}")
