@@ -8,3 +8,6 @@ __pycache__/
 
 # Secretos: claves de APIs. NUNCA se suben a Git.
 .env
+
+# Paquete de Lambda (se genera con scripts/build_lambda.py)
+build/
