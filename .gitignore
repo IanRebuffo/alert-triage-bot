@@ -11,3 +11,9 @@ __pycache__/
 
 # Paquete de Lambda (se genera con scripts/build_lambda.py)
 build/
+
+# Terraform: providers descargados y estado (el estado puede tener datos sensibles)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
