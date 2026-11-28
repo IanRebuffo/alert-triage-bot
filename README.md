@@ -1,5 +1,7 @@
 # alert-triage-bot
 
+**English** | [Español](README.es.md)
+
 [![CI](https://github.com/IanRebuffo/alert-triage-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/IanRebuffo/alert-triage-bot/actions/workflows/ci.yml)
 
 Automated first-pass triage for AWS GuardDuty findings. When a finding fires, the bot enriches it with threat intelligence, decides how serious it is and what to do about it, and posts a ready-to-act summary to Slack. The repetitive work an analyst would otherwise repeat for every alert (look up the IP, check who did what, judge severity, notify the team) takes seconds instead of minutes.
